@@ -1,98 +1,224 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useState, useEffect } from "react";
+import { View, Text, StyleSheet, FlatList } from "react-native";
+import { useRouter } from "expo-router";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import Header from "../components/Header";
+import StatsCard from "../components/StatsCard";
+import ActionCard from "../components/ActionCard";
+import ServiceCard from "../components/ServiceCard";
+
+import { colors } from "../../theme/colors";
+
+import * as Location from "expo-location";
+import axios from "axios";
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  const router = useRouter();
+
+  const [restaurants, setRestaurants] = useState<any[]>([]);
+
+  useEffect(() => {
+    getLocation();
+  }, []);
+
+  async function getLocation() {
+
+    const { status } = await Location.requestForegroundPermissionsAsync();
+
+    if (status !== "granted") {
+      return;
+    }
+
+    const loc = await Location.getCurrentPositionAsync({});
+
+    fetchRestaurants(loc.coords.latitude, loc.coords.longitude);
+  }
+
+  async function fetchRestaurants(lat: number, lng: number) {
+
+    const query = `
+      [out:json];
+      node["amenity"="restaurant"](around:1500,${lat},${lng});
+      out;
+    `;
+
+    try {
+
+      const response = await axios.post(
+        "https://overpass-api.de/api/interpreter",
+        query,
+        { headers: { "Content-Type": "text/plain" } }
+      );
+
+      setRestaurants(response.data.elements);
+
+    } catch (error) {
+      console.log(error);
+    }
+  }
+
+  const totalStops = restaurants.length;
+  const openStops = restaurants.filter(r => r.tags?.opening_hours).length;
+
+  return (
+    <FlatList
+      data={restaurants.slice(0,5)}
+      keyExtractor={(item) => item.id.toString()}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.container}
+
+      ListHeaderComponent={
+        <View>
+
+          <Header />
+
+          {/* Stats */}
+          <View style={styles.statsRow}>
+
+            <StatsCard
+              value={String(totalStops)}
+              label="Total Stops"
+              onPress={() =>
+                router.push({
+                  pathname: "/restaurants",
+                  params: { filter: "all" }
+                })
+              }
+            />
+
+            <StatsCard
+              value={String(openStops)}
+              label="Open Now"
+              onPress={() =>
+                router.push({
+                  pathname: "/restaurants",
+                  params: { filter: "open" }
+                })
+              }
+            />
+
+            <StatsCard
+              value="4.0"
+              label="Avg Rating"
+              onPress={() => router.push("/restaurants")}
+            />
+
+          </View>
+
+          {/* Favorites / Recent */}
+          <View style={styles.actionsRow}>
+
+            <ActionCard
+              title="Favorites"
+              subtitle="Saved places"
+              icon="heart-outline"
+              onPress={() => router.push("/favorites")}
+            />
+
+            <ActionCard
+              title="Recent"
+              subtitle="Your history"
+              icon="time-outline"
+              onPress={() => router.push("/recent")}
+            />
+
+          </View>
+
+          {/* Services */}
+          <Text style={styles.section}>Our Services</Text>
+
+          <View style={styles.servicesRow}>
+
+            <ServiceCard
+              title="Restaurants"
+              subtitle="Tap here to explore"
+              items={restaurants.slice(0,2).map(r => r.tags?.name || "Restaurant")}
+              onPress={() => router.push("/restaurants")}
+            />
+
+            <ServiceCard
+              title="Washrooms"
+              subtitle="Nearby facilities"
+              items={["Public Toilet", "Rest Stop"]}
+              onPress={() => router.push("/washrooms")}
+            />
+
+          </View>
+
+          <Text style={styles.section}>Nearby Restaurants</Text>
+
+        </View>
+      }
+
+      renderItem={({ item }) => (
+
+        <View style={styles.featuredCard}>
+
+          <Text style={styles.featuredName}>
+            {item.tags?.name || "Restaurant"}
+          </Text>
+
+          <Text style={styles.featuredPlace}>
+            📍 Nearby location
+          </Text>
+
+        </View>
+
+      )}
+
+      ListFooterComponent={<View style={{height:100}}/>}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+
+  container:{
+    backgroundColor:colors.bg,
+    padding:16
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+
+  statsRow:{
+    flexDirection:"row",
+    justifyContent:"space-between",
+    marginVertical:20
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+
+  actionsRow:{
+    flexDirection:"row",
+    justifyContent:"space-between",
+    marginBottom:24
   },
+
+  servicesRow:{
+    flexDirection:"row",
+    justifyContent:"space-between"
+  },
+
+  section:{
+    color:colors.text,
+    fontSize:22,
+    fontWeight:"700",
+    marginVertical:16
+  },
+
+  featuredCard:{
+    backgroundColor:colors.card,
+    padding:18,
+    borderRadius:18,
+    marginBottom:12
+  },
+
+  featuredName:{
+    color:colors.text,
+    fontWeight:"700",
+    fontSize:16
+  },
+
+  featuredPlace:{
+    color:colors.muted,
+    marginVertical:4
+  }
+
 });
